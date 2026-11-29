@@ -5,27 +5,27 @@
 }
 
 <div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1>Browse Significant Deals</h1>
-        <form method="post" asp-page-handler="SyncDeals">
-            <button type="submit" class="btn btn-success">Sync Steam Specials</button>
-        </form>
-    </div>
+    <h1 class="mb-3">Browse Significant Deals</h1>
 
-    <!-- Filter Form (uses GET so filters stay in the URL) -->
-    <form method="get" asp-page="/BrowseModel" class="row g-3 mb-4 p-3 rounded" style="background-color: #16202d; border: 1px solid #2a475e;">
-        <div class="col-md-3">
+    @if (!string.IsNullOrEmpty(Model.StatusMessage)) {
+        <div class="alert alert-info">@Model.StatusMessage</div>
+    }
+
+    <form id="filterForm" method="get" asp-page="/BrowseModel" class="row g-3 mb-4 p-3 rounded" style="background-color: #16202d; border: 1px solid #2a475e;">
+        <input type="hidden" name="CurrentPage" value="1" />
+
+        <div class="col-md-2">
             <label asp-for="SearchName" class="form-label">Game Name</label>
-            <input asp-for="SearchName" class="form-control" placeholder="e.g., Witcher, Resident Evil" />
-        </div>
-
-        <div class="col-md-3">
-            <label asp-for="SearchStudio" class="form-label">Developer / Publisher</label>
-            <input asp-for="SearchStudio" class="form-control" placeholder="e.g., Capcom, Valve" />
+            <input asp-for="SearchName" class="form-control" placeholder="e.g., Witcher" />
         </div>
 
         <div class="col-md-2">
-            <label asp-for="SelectedGenre" class="form-label">Genre / Tag</label>
+            <label asp-for="SearchStudio" class="form-label">Dev / Publisher</label>
+            <input asp-for="SearchStudio" class="form-control" placeholder="e.g., Capcom" />
+        </div>
+
+        <div class="col-md-2">
+            <label asp-for="SelectedGenre" class="form-label">Genre</label>
             <select asp-for="SelectedGenre" class="form-select bg-dark text-light border-secondary">
                 <option value="">All Genres</option>
                 @foreach (var genre in Model.SteamGenres.Keys) {
@@ -34,14 +34,27 @@
             </select>
         </div>
 
-        <div class="col-md-2">
-            <label asp-for="MinDiscount" class="form-label">Min Discount (%)</label>
+        <div class="col-md-3">
+            <label asp-for="SelectedTags" class="form-label">Community Tags (comma-separated)</label>
+            <div class="input-group">
+                <input asp-for="SelectedTags" id="selectedTagsInput" class="form-control" placeholder="e.g., Open World, Co-op" />
+                <input id="tagPickerInput" list="steamTagList" class="form-control" style="max-width: 135px;" placeholder="+ Add tag..." onchange="appendTag(this)" />
+            </div>
+            <datalist id="steamTagList">
+                @foreach (var tag in Model.CommunityTags.Keys) {
+                    <option value="@tag"></option>
+                }
+            </datalist>
+        </div>
+
+        <div class="col-md-1">
+            <label asp-for="MinDiscount" class="form-label">Discount</label>
             <select asp-for="MinDiscount" class="form-select bg-dark text-light border-secondary">
-                <option value="1">1% or more</option>
-                <option value="10">10% or more</option>
-                <option value="30">30% or more</option>
-                <option value="50">50% or more</option>
-                <option value="75">75% or more</option>
+                <option value="1">1%+</option>
+                <option value="10">10%+</option>
+                <option value="30">30%+</option>
+                <option value="50">50%+</option>
+                <option value="75">75%+</option>
             </select>
         </div>
 
@@ -51,24 +64,9 @@
         </div>
     </form>
 
-    @section Scripts {
-        <script>
-                let typingTimer;
-                const form = document.getElementById('filterForm');
-
-                // Automatically submit 500ms after you stop typing in Name or Studio
-                document.querySelectorAll('.auto-submit-text').forEach(input => {
-                    input.addEventListener('input', () => {
-                        clearTimeout(typingTimer);
-                        typingTimer = setTimeout(() => form.submit(), 500);
-                    });
-                });
-        </script>
-    }
-
     @if (!Model.Games.Any()) {
-        <div class="alert alert-info">
-            No discounted games found matching your filters. Click <strong>Sync Steam Specials</strong> above to load current Steam deals!
+        <div class="alert alert-warning">
+            No discounted games matched your filters on this page. Try lowering the minimum discount or clicking <strong>Reset</strong>.
         </div>
     }
     else {
@@ -105,5 +103,54 @@
                 </div>
             }
         </div>
+
+        <!-- Pagination Controls -->
+        <nav class="d-flex justify-content-between align-items-center my-4">
+            <a asp-page="/BrowseModel"
+               asp-route-SearchName="@Model.SearchName"
+               asp-route-SearchStudio="@Model.SearchStudio"
+               asp-route-SelectedGenre="@Model.SelectedGenre"
+               asp-route-SelectedTags="@Model.SelectedTags"
+               asp-route-MinDiscount="@Model.MinDiscount"
+               asp-route-CurrentPage="@(Model.CurrentPage - 1)"
+               class="btn btn-outline-info @(Model.HasPreviousPage ? "" : "disabled")">
+                &larr; Previous Page
+            </a>
+
+            <span class="text-light">Page <strong>@Model.CurrentPage</strong></span>
+
+            <a asp-page="/BrowseModel"
+               asp-route-SearchName="@Model.SearchName"
+               asp-route-SearchStudio="@Model.SearchStudio"
+               asp-route-SelectedGenre="@Model.SelectedGenre"
+               asp-route-SelectedTags="@Model.SelectedTags"
+               asp-route-MinDiscount="@Model.MinDiscount"
+               asp-route-CurrentPage="@(Model.CurrentPage + 1)"
+               class="btn btn-outline-info @(Model.HasNextPage ? "" : "disabled")">
+                Next Page &rarr;
+            </a>
+        </nav>
     }
 </div>
+
+@section Scripts {
+    <script>
+        function appendTag(picker) {
+            const newTag = picker.value.trim();
+            if (!newTag) return;
+
+            const target = document.getElementById('selectedTagsInput');
+            const existing = target.value
+                .split(',')
+                .map(t => t.trim())
+                .filter(t => t.length > 0);
+
+            if (!existing.some(t => t.toLowerCase() === newTag.toLowerCase())) {
+                existing.push(newTag);
+                target.value = existing.join(', ');
+            }
+
+            picker.value = ''; // Clear the picker so you can immediately pick another tag
+        }
+    </script>
+}

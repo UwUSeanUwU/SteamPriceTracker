@@ -5,19 +5,23 @@ using SteamPriceTracker.Data;
 using SteamPriceTracker.Models;
 using SteamPriceTracker.Services;
 
-namespace SteamPriceTracker.Pages {
-    public class BrowseModel : PageModel {
-        private readonly AppDbContext _db;
-        private readonly SteamStoreService _steamService;
+namespace SteamPriceTracker.Pages;
 
-        public BrowseModel(AppDbContext db, SteamStoreService steamService) {
-            _db = db;
-            _steamService = steamService;
-        }
+public class BrowseModel : PageModel {
+    private readonly AppDbContext _db;
+    private readonly SteamStoreService _steamService;
+    private const int PageSize = 24;
 
-        public List<CatalogGame> Games { get; set; } = new();
-        public Dictionary<string, string> SteamGenres { get; } = new()
-{
+    public BrowseModel(AppDbContext db, SteamStoreService steamService) {
+        _db = db;
+        _steamService = steamService;
+    }
+
+    public List<CatalogGame> Games { get; set; } = new();
+    public Dictionary<string, string> CommunityTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> SteamGenres { get; } = new(StringComparer.OrdinalIgnoreCase)
+    {
         { "Action", "19" },
         { "Adventure", "21" },
         { "RPG", "122" },
@@ -26,125 +30,151 @@ namespace SteamPriceTracker.Pages {
         { "Indie", "492" },
         { "Casual", "597" },
         { "Sports", "701" },
-        { "Racing", "699" },
-        { "Horror", "1667" },
-        { "Open World", "1695" },
-        { "Co-op", "1685" }
+        { "Racing", "699" }
     };
 
-        [BindProperty(SupportsGet = true)]
-        public string? SearchName { get; set; }
+    [BindProperty(SupportsGet = true)]
+    public string? SearchName { get; set; }
 
-        [BindProperty(SupportsGet = true)]
-        public string? SearchStudio { get; set; }
+    [BindProperty(SupportsGet = true)]
+    public string? SearchStudio { get; set; }
 
-        [BindProperty(SupportsGet = true)]
-        public string? SelectedGenre { get; set; }
+    [BindProperty(SupportsGet = true)]
+    public string? SelectedGenre { get; set; }
 
-        [BindProperty(SupportsGet = true)]
-        public int MinDiscount { get; set; } = 30;
+    [BindProperty(SupportsGet = true)]
+    public string? SelectedTags { get; set; } // Supports multiple tags, e.g., "Open World, Co-op"
 
-        [TempData]
-        public string? StatusMessage { get; set; }
+    [BindProperty(SupportsGet = true)]
+    public int MinDiscount { get; set; } = 30;
 
-        public async Task OnGetAsync() {
-            // Combine Game Name and Developer/Publisher for Steam's search query
-            var searchTerm = string.Join(" ", new[] { SearchName, SearchStudio }
-                .Where(s => !string.IsNullOrWhiteSpace(s)));
+    [BindProperty(SupportsGet = true)]
+    public int CurrentPage { get; set; } = 1;
 
-            // Look up the Steam Tag ID if a genre was selected
-            string? tagId = null;
-            if (!string.IsNullOrWhiteSpace(SelectedGenre) && SteamGenres.TryGetValue(SelectedGenre, out var mappedId)) {
-                tagId = mappedId;
-            }
+    public bool HasNextPage { get; set; }
+    public bool HasPreviousPage => CurrentPage > 1;
 
-            // Fetch a fresh matching dataset from Steam API
-            var liveIds = await _steamService.FetchSpecialAppIdsAsync(searchTerm, tagId);
-            StatusMessage = $"Steam API Search -> Term: '{searchTerm}', Tag: '{tagId ?? "None"}' | Returned {liveIds.Count} matching deals.";
+    [TempData]
+    public string? StatusMessage { get; set; }
 
-            var existingGames = await _db.CatalogGames.ToDictionaryAsync(g => g.AppId);
+    public async Task OnGetAsync() {
+        if (CurrentPage < 1)
+            CurrentPage = 1;
 
-            foreach (var appId in liveIds) {
-                // Fetch fresh details if not in DB or older than 2 hours
-                if (!existingGames.TryGetValue(appId, out var existing) ||
-                    existing.LastUpdated < DateTime.Now.AddHours(-2)) {
-                    var details = await _steamService.FetchCatalogGameAsync(appId);
-                    if (details == null)
-                        continue;
+        // 1. Load all 400+ official Steam community tags (cached in memory for 24h)
+        CommunityTags = await _steamService.FetchAllCommunityTagsAsync();
 
-                    if (existing == null) {
-                        _db.CatalogGames.Add(details);
-                        existingGames[appId] = details;
-                    }
-                    else {
-                        existing.Name = details.Name;
-                        existing.HeaderImage = details.HeaderImage;
-                        existing.InitialPrice = details.InitialPrice;
-                        existing.FinalPrice = details.FinalPrice;
-                        existing.DiscountPercent = details.DiscountPercent;
-                        existing.Developers = details.Developers;
-                        existing.Publishers = details.Publishers;
-                        existing.Genres = details.Genres;
-                        existing.LastUpdated = DateTime.Now;
-                    }
-                }
-            }
+        // 2. Build search term and resolve all selected Genre + Community Tag IDs
+        var searchTerm = string.Join(" ", new[] { SearchName, SearchStudio }
+            .Where(s => !string.IsNullOrWhiteSpace(s)));
 
-            await _db.SaveChangesAsync();
+        var resolvedTagIds = new List<string>();
+        var matchedTagNames = new List<string>();
 
-            // Filter the resulting dataset strictly by all user criteria
-            var query = _db.CatalogGames
-                .Where(g => g.DiscountPercent >= MinDiscount)
-                .AsQueryable();
-
-            // If Steam returned specific AppIDs for this search, restrict results to those matches
-            if (liveIds.Any()) {
-                query = query.Where(g => liveIds.Contains(g.AppId));
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchName)) {
-                var term = SearchName.Trim().ToLower();
-                query = query.Where(g => g.Name.ToLower().Contains(term));
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchStudio)) {
-                var studio = SearchStudio.Trim().ToLower();
-                query = query.Where(g =>
-                    g.Developers.ToLower().Contains(studio) ||
-                    g.Publishers.ToLower().Contains(studio));
-            }
-
-            if (!string.IsNullOrWhiteSpace(SelectedGenre)) {
-                // Match either the Genre text or the live AppIDs returned by Steam for that Tag
-                var genreLower = SelectedGenre.ToLower();
-                query = query.Where(g => g.Genres.ToLower().Contains(genreLower) || liveIds.Contains(g.AppId));
-            }
-
-            Games = await query
-                .OrderByDescending(g => g.DiscountPercent)
-                .ToListAsync();
+        if (!string.IsNullOrWhiteSpace(SelectedGenre) && SteamGenres.TryGetValue(SelectedGenre.Trim(), out var genreId)) {
+            resolvedTagIds.Add(genreId);
+            matchedTagNames.Add(SelectedGenre.Trim());
         }
 
-        public async Task<IActionResult> OnPostTrackAsync(int appId) {
-            var exists = await _db.TrackedGames.AnyAsync(g => g.AppId == appId);
-            if (!exists) {
-                var catalogItem = await _db.CatalogGames.FirstOrDefaultAsync(g => g.AppId == appId);
-                if (catalogItem != null) {
-                    _db.TrackedGames.Add(new TrackedGame {
-                        AppId = catalogItem.AppId,
-                        Name = catalogItem.Name,
-                        InitialPrice = catalogItem.InitialPrice,
-                        FinalPrice = catalogItem.FinalPrice,
-                        DiscountPercent = catalogItem.DiscountPercent,
-                        Currency = catalogItem.Currency,
-                        LastChecked = DateTime.Now
-                    });
-                    await _db.SaveChangesAsync();
-                    StatusMessage = $"Added '{catalogItem.Name}' to your watchlist!";
+        if (!string.IsNullOrWhiteSpace(SelectedTags)) {
+            var tagInputs = SelectedTags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var tagName in tagInputs) {
+                if (CommunityTags.TryGetValue(tagName, out var tagId)) {
+                    resolvedTagIds.Add(tagId);
+                    matchedTagNames.Add(tagName);
                 }
             }
-            return RedirectToPage("/BrowseModel", new { SearchName, SearchStudio, SelectedGenre, MinDiscount });
         }
+
+        // 3. Query Steam's Search API for the current page offset
+        int startOffset = (CurrentPage - 1) * PageSize;
+        var liveIds = await _steamService.FetchSpecialAppIdsAsync(
+            searchTerm: searchTerm,
+            tagIds: resolvedTagIds,
+            start: startOffset,
+            count: PageSize + 1 // Fetch 1 extra to check if a Next Page exists
+        );
+
+        HasNextPage = liveIds.Count > PageSize;
+        var pageIds = liveIds.Take(PageSize).ToList();
+
+        // 4. Fetch & cache game details for the AppIDs on this page
+        var existingGames = await _db.CatalogGames.ToDictionaryAsync(g => g.AppId);
+        int newlyFetched = 0;
+
+        foreach (var appId in pageIds) {
+            if (!existingGames.TryGetValue(appId, out var existing) ||
+                existing.LastUpdated < DateTime.Now.AddHours(-2)) {
+                var details = await _steamService.FetchCatalogGameAsync(appId);
+                if (details == null)
+                    continue;
+
+                if (existing == null) {
+                    _db.CatalogGames.Add(details);
+                    existingGames[appId] = details;
+                    newlyFetched++;
+                }
+                else {
+                    existing.Name = details.Name;
+                    existing.HeaderImage = details.HeaderImage;
+                    existing.InitialPrice = details.InitialPrice;
+                    existing.FinalPrice = details.FinalPrice;
+                    existing.DiscountPercent = details.DiscountPercent;
+                    existing.Developers = details.Developers;
+                    existing.Publishers = details.Publishers;
+                    existing.Genres = details.Genres;
+                    existing.LastUpdated = DateTime.Now;
+                }
+
+                await Task.Delay(200);
+            }
+        }
+
+        await _db.SaveChangesAsync();
+
+        // 5. Filter cached results strictly to this page's dataset and user criteria
+        var query = _db.CatalogGames
+            .Where(g => pageIds.Contains(g.AppId) && g.DiscountPercent >= MinDiscount)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(SearchName)) {
+            var term = SearchName.Trim().ToLower();
+            query = query.Where(g => g.Name.ToLower().Contains(term));
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchStudio)) {
+            var studio = SearchStudio.Trim().ToLower();
+            query = query.Where(g =>
+                g.Developers.ToLower().Contains(studio) ||
+                g.Publishers.ToLower().Contains(studio));
+        }
+
+        Games = await query
+            .OrderByDescending(g => g.DiscountPercent)
+            .ToListAsync();
+
+        var tagSummary = matchedTagNames.Any() ? string.Join(", ", matchedTagNames) : "All";
+        StatusMessage = $"Page {CurrentPage} | Tags: [{tagSummary}] | Steam returned {pageIds.Count} deals ({newlyFetched} newly cached).";
+    }
+
+    public async Task<IActionResult> OnPostTrackAsync(int appId) {
+        var exists = await _db.TrackedGames.AnyAsync(g => g.AppId == appId);
+        if (!exists) {
+            var catalogItem = await _db.CatalogGames.FirstOrDefaultAsync(g => g.AppId == appId);
+            if (catalogItem != null) {
+                _db.TrackedGames.Add(new TrackedGame {
+                    AppId = catalogItem.AppId,
+                    Name = catalogItem.Name,
+                    InitialPrice = catalogItem.InitialPrice,
+                    FinalPrice = catalogItem.FinalPrice,
+                    DiscountPercent = catalogItem.DiscountPercent,
+                    Currency = catalogItem.Currency,
+                    LastChecked = DateTime.Now
+                });
+                await _db.SaveChangesAsync();
+                StatusMessage = $"Added '{catalogItem.Name}' to your watchlist!";
+            }
+        }
+        return RedirectToPage("/BrowseModel", new { SearchName, SearchStudio, SelectedGenre, SelectedTags, MinDiscount, CurrentPage });
     }
 }
-
