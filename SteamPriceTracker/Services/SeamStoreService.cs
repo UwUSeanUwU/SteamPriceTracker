@@ -8,11 +8,6 @@ namespace SteamPriceTracker.Services {
             _httpClient = httpClient;
         }
         public async Task<TrackedGame?> FetchGameDetailsAsync(int appId, string countryCode = "ph") {
-            //var builder = new UriBuilder("https", "://steampowered.com") {
-            //    Path = "/api/appdetails",
-            //    Query = $"appids={appId}&cc={countryCode}"
-            //};
-
             var builder = new UriBuilder("https", "store.steampowered.com") {
                 Path = "/api/appdetails",
                 Query = $"appids={appId}&cc={countryCode}"

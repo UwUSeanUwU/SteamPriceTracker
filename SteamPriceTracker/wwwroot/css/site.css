@@ -29,3 +29,48 @@ body {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
   text-align: start;
 }
+
+body {
+    background-color: #1b2838;
+    color: #c7d5e0;
+}
+
+.navbar {
+    background-color: #171a21 !important;
+    border-bottom: 1px solid #2a475e !important;
+}
+
+.navbar-brand {
+    color: #66c0f4 !important;
+    font-weight: bold;
+}
+
+.table {
+    color: #c7d5e0;
+    background-color: #16202d;
+}
+
+.table-striped > tbody > tr:nth-of-type(odd) > * {
+    color: #c7d5e0;
+    background-color: rgba(42, 71, 94, 0.35);
+}
+
+.table a {
+    color: #66c0f4;
+    text-decoration: none;
+}
+
+    .table a:hover {
+        color: #ffffff;
+        text-decoration: underline;
+    }
+
+.form-control {
+    background-color: #2a475e;
+    border: 1px solid #3c6382;
+    color: #ffffff;
+}
+
+    .form-control::placeholder {
+        color: #8f98a0;
+    }
