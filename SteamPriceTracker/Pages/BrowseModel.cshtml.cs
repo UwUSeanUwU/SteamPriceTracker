@@ -20,17 +20,23 @@ public class BrowseModel : PageModel {
     public List<CatalogGame> Games { get; set; } = new();
     public Dictionary<string, string> CommunityTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public Dictionary<string, string> SteamGenres { get; } = new(StringComparer.OrdinalIgnoreCase)
-    {
+    public Dictionary<string, string> SteamGenres { get; } = new(StringComparer.OrdinalIgnoreCase){
         { "Action", "19" },
         { "Adventure", "21" },
-        { "RPG", "122" },
-        { "Strategy", "9" },
-        { "Simulation", "599" },
-        { "Indie", "492" },
         { "Casual", "597" },
+        { "Early Access", "493" },
+        { "Free To Play", "113" },
+        { "Gore", "4345" },
+        { "Indie", "492" },
+        { "Massively Multiplayer", "128" },
+        { "Nudity", "6650" },
+        { "Racing", "699" },
+        { "RPG", "122" },
+        { "Sexual Content", "12095" },
+        { "Simulation", "599" },
         { "Sports", "701" },
-        { "Racing", "699" }
+        { "Strategy", "9" },
+        { "Violent", "4667" }
     };
 
     [BindProperty(SupportsGet = true)]
@@ -61,6 +67,7 @@ public class BrowseModel : PageModel {
         if (CurrentPage < 1)
             CurrentPage = 1;
 
+
         // 1. Load all 400+ official Steam community tags (cached in memory for 24h)
         CommunityTags = await _steamService.FetchAllCommunityTagsAsync();
 
@@ -87,16 +94,21 @@ public class BrowseModel : PageModel {
         }
 
         // 3. Query Steam's Search API for the current page offset
-        int startOffset = (CurrentPage - 1) * PageSize;
-        var liveIds = await _steamService.FetchSpecialAppIdsAsync(
+        int pagesNeeded = Math.Max(3, (CurrentPage * PageSize / 20) + 2);
+        var allMatchingIds = await _steamService.FetchSpecialAppIdsAsync(
             searchTerm: searchTerm,
             tagIds: resolvedTagIds,
-            start: startOffset,
-            count: PageSize + 1 // Fetch 1 extra to check if a Next Page exists
+            minDiscount: MinDiscount,
+            maxPagesToScan: pagesNeeded
         );
 
-        HasNextPage = liveIds.Count > PageSize;
-        var pageIds = liveIds.Take(PageSize).ToList();
+        int skipCount = (CurrentPage - 1) * PageSize;
+        var pageIds = allMatchingIds
+            .Skip(skipCount)
+            .Take(PageSize)
+            .ToList();
+
+        HasNextPage = allMatchingIds.Count > skipCount + PageSize;
 
         // 4. Fetch & cache game details for the AppIDs on this page
         var existingGames = await _db.CatalogGames.ToDictionaryAsync(g => g.AppId);

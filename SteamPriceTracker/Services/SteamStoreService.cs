@@ -8,8 +8,7 @@ namespace SteamPriceTracker.Services;
 public class SteamStoreService {
     private readonly HttpClient _httpClient;
     private readonly IMemoryCache _cache;
-    private const string SteamHost = "://steampowered.com";
-
+    private const string SteamHost = "store.steampowered.com";
     public SteamStoreService(HttpClient httpClient, IMemoryCache cache) {
         _httpClient = httpClient;
         _cache = cache;
@@ -62,56 +61,92 @@ public class SteamStoreService {
     public async Task<List<int>> FetchSpecialAppIdsAsync(
         string? searchTerm = null,
         List<string>? tagIds = null,
-        int start = 0,
-        int count = 50,
+        int minDiscount = 1,
+        int maxPagesToScan = 5,
         string countryCode = "ph") {
-        var queryParams = new List<string>
-        {
+
+        var appIds = new List<int>();
+        var seenIds = new HashSet<int>();
+        int steamOffset = 0;
+        const int steamBatchSize = 100;
+
+        for (int page = 0; page < maxPagesToScan; page++) {
+            var queryParams = new List<string>
+            {
             "query",
             "specials=1",
             "ignore_preferences=1",
-            $"start={start}",
-            $"count={Math.Min(count, 100)}",
+            $"start={steamOffset}",
+            $"count={steamBatchSize}",
             $"cc={countryCode}"
         };
 
-        if (!string.IsNullOrWhiteSpace(searchTerm)) {
-            queryParams.Add($"term={Uri.EscapeDataString(searchTerm.Trim())}");
-        }
+            if (!string.IsNullOrWhiteSpace(searchTerm)) {
+                queryParams.Add($"term={Uri.EscapeDataString(searchTerm.Trim())}");
+            }
 
-        if (tagIds != null && tagIds.Any()) {
-            queryParams.Add($"tags={string.Join(",", tagIds.Distinct())}");
-        }
+            if (tagIds != null && tagIds.Any()) {
+                queryParams.Add($"tags={string.Join(",", tagIds.Distinct())}");
+            }
 
-        var builder = new UriBuilder("https", SteamHost) {
-            Path = "/search/results/",
-            Query = string.Join("&", queryParams)
-        };
+            var builder = new UriBuilder("https", SteamHost) {
+                Path = "/search/results/",
+                Query = string.Join("&", queryParams)
+            };
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
-        request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+            using var request = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
+            request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
 
-        using var httpResponse = await _httpClient.SendAsync(request);
-        if (!httpResponse.IsSuccessStatusCode)
-            return new List<int>();
+            using var httpResponse = await _httpClient.SendAsync(request);
+            if (!httpResponse.IsSuccessStatusCode)
+                break;
 
-        var rawResponse = await httpResponse.Content.ReadAsStringAsync();
-        var unescaped = rawResponse.Replace("\\\"", "\"");
+            var rawResponse = await httpResponse.Content.ReadAsStringAsync();
+            var unescaped = rawResponse.Replace("\\\"", "\"");
 
-        var appIds = new HashSet<int>();
-        var matches = Regex.Matches(unescaped, @"data-ds-appid=""([\d,]+)""");
+            var rowMatches = Regex.Matches(unescaped, @"<a\b[^>]*data-ds-appid=""([\d,]+)""[^>]*>[\s\S]*?</a>");
+            if (rowMatches.Count == 0)
+                break;
 
-        foreach (Match match in matches) {
-            foreach (Group group in match.Groups.Cast<Group>().Skip(1)) {
-                foreach (var rawId in group.Value.Split(',', StringSplitOptions.RemoveEmptyEntries)) {
-                    if (int.TryParse(rawId.Trim(), out int id)) {
-                        appIds.Add(id);
+            foreach (Match row in rowMatches) {
+                var rowHtml = row.Value;
+
+                int rowDiscount = 0;
+                var discountAttr = Regex.Match(rowHtml, @"data-discount=""(\d+)""");
+                if (discountAttr.Success) {
+                    foreach (Group g in discountAttr.Groups.Cast<Group>().Skip(1)) {
+                        int.TryParse(g.Value, out rowDiscount);
+                    }
+                }
+                else {
+                    var discountText = Regex.Match(rowHtml, @"-(\d+)%");
+                    if (discountText.Success) {
+                        foreach (Group g in discountText.Groups.Cast<Group>().Skip(1)) {
+                            int.TryParse(g.Value, out rowDiscount);
+                        }
+                    }
+                }
+
+                if (rowDiscount < minDiscount)
+                    continue;
+
+                var idAttr = Regex.Match(rowHtml, @"data-ds-appid=""([\d,]+)""");
+                if (idAttr.Success) {
+                    foreach (Group group in idAttr.Groups.Cast<Group>().Skip(1)) {
+                        foreach (var rawId in group.Value.Split(',', StringSplitOptions.RemoveEmptyEntries)) {
+                            if (int.TryParse(rawId.Trim(), out int id) && seenIds.Add(id)) {
+                                appIds.Add(id);
+                            }
+                        }
                     }
                 }
             }
+
+            steamOffset += steamBatchSize;
+            //await Task.Delay(150);
         }
 
-        return appIds.ToList();
+        return appIds;
     }
 
     public async Task<CatalogGame?> FetchCatalogGameAsync(int appId, string countryCode = "ph") {
