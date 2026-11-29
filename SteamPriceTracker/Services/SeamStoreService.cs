@@ -18,7 +18,10 @@ namespace SteamPriceTracker.Services {
                 return null; // Steam blocked, rate-limited, or returned an error
             }
 
-            using var doc = JsonDocument.Parse(request);
+            var response = await httpResponse.Content.ReadAsStringAsync();
+
+
+            using var doc = JsonDocument.Parse(response);
             var root = doc.RootElement;
 
             if (!root.TryGetProperty(appId.ToString(), out var appNode) ||
