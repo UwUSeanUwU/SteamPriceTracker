@@ -1,4 +1,109 @@
 ﻿@page
 @model SteamPriceTracker.Pages.BrowseModel
 @{
+    ViewData["Title"] = "Browse Discounted Games";
 }
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1>Browse Significant Deals</h1>
+        <form method="post" asp-page-handler="SyncDeals">
+            <button type="submit" class="btn btn-success">Sync Steam Specials</button>
+        </form>
+    </div>
+
+    <!-- Filter Form (uses GET so filters stay in the URL) -->
+    <form method="get" asp-page="/BrowseModel" class="row g-3 mb-4 p-3 rounded" style="background-color: #16202d; border: 1px solid #2a475e;">
+        <div class="col-md-3">
+            <label asp-for="SearchName" class="form-label">Game Name</label>
+            <input asp-for="SearchName" class="form-control" placeholder="e.g., Witcher, Resident Evil" />
+        </div>
+
+        <div class="col-md-3">
+            <label asp-for="SearchStudio" class="form-label">Developer / Publisher</label>
+            <input asp-for="SearchStudio" class="form-control" placeholder="e.g., Capcom, Valve" />
+        </div>
+
+        <div class="col-md-2">
+            <label asp-for="SelectedGenre" class="form-label">Genre / Tag</label>
+            <select asp-for="SelectedGenre" class="form-select bg-dark text-light border-secondary">
+                <option value="">All Genres</option>
+                @foreach (var genre in Model.SteamGenres.Keys) {
+                    <option value="@genre">@genre</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-2">
+            <label asp-for="MinDiscount" class="form-label">Min Discount (%)</label>
+            <select asp-for="MinDiscount" class="form-select bg-dark text-light border-secondary">
+                <option value="1">1% or more</option>
+                <option value="10">10% or more</option>
+                <option value="30">30% or more</option>
+                <option value="50">50% or more</option>
+                <option value="75">75% or more</option>
+            </select>
+        </div>
+
+        <div class="col-md-2 d-flex align-items-end gap-2">
+            <button type="submit" class="btn btn-primary w-100">Search</button>
+            <a asp-page="/BrowseModel" class="btn btn-outline-secondary">Reset</a>
+        </div>
+    </form>
+
+    @section Scripts {
+        <script>
+                let typingTimer;
+                const form = document.getElementById('filterForm');
+
+                // Automatically submit 500ms after you stop typing in Name or Studio
+                document.querySelectorAll('.auto-submit-text').forEach(input => {
+                    input.addEventListener('input', () => {
+                        clearTimeout(typingTimer);
+                        typingTimer = setTimeout(() => form.submit(), 500);
+                    });
+                });
+        </script>
+    }
+
+    @if (!Model.Games.Any()) {
+        <div class="alert alert-info">
+            No discounted games found matching your filters. Click <strong>Sync Steam Specials</strong> above to load current Steam deals!
+        </div>
+    }
+    else {
+        <div class="row row-cols-1 row-cols-md-3 g-4">
+            @foreach (var game in Model.Games) {
+                <div class="col">
+                    <div class="card h-100 text-light" style="background-color: #16202d; border: 1px solid #2a475e;">
+                        @if (!string.IsNullOrEmpty(game.HeaderImage)) {
+                            <img src="@game.HeaderImage" class="card-img-top" alt="@game.Name">
+                        }
+                        <div class="card-body">
+                            <h5 class="card-title">
+                                <a href="https://steampowered.com" target="_blank" class="text-info text-decoration-none">
+                                    @game.Name
+                                </a>
+                            </h5>
+                            <p class="card-text small mb-1">
+                                <strong>Dev:</strong> @game.Developers<br />
+                                <strong>Pub:</strong> @game.Publishers<br />
+                                <strong>Genre:</strong> @game.Genres
+                            </p>
+                        </div>
+                        <div class="card-footer d-flex justify-content-between align-items-center" style="border-top: 1px solid #2a475e;">
+                            <div>
+                                <span class="badge bg-success fs-6 me-2">-@game.DiscountPercent%</span>
+                                <span class="text-muted text-decoration-line-through small">@game.Currency @game.InitialPrice.ToString("N2")</span>
+                                <strong class="ms-1">@game.Currency @game.FinalPrice.ToString("N2")</strong>
+                            </div>
+                            <form method="post" asp-page-handler="Track" asp-route-appId="@game.AppId">
+                                <button type="submit" class="btn btn-sm btn-outline-info">+ Track</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>

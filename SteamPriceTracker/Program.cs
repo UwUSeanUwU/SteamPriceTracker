@@ -5,7 +5,9 @@ using SteamPriceTracker.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options => {
+    options.Conventions.AddPageRoute("/BrowseModel", "");
+});
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=steamtracker.db")
 );

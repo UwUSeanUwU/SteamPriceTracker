@@ -1,5 +1,6 @@
 ﻿using SteamPriceTracker.Models;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SteamPriceTracker.Services {
     public class SteamStoreService {
@@ -57,25 +58,51 @@ namespace SteamPriceTracker.Services {
             };
         }
 
-        public async Task<List<int>> FetchSpecialAppIdsAsync(string countryCode = "ph") {
-            var url = $"https://steampowered.com{countryCode}";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        public async Task<List<int>> FetchSpecialAppIdsAsync(string? searchTerm = null, string? genreTagId = null, string countryCode = "ph") {
+            var queryParams = new List<string>
+            {
+        "query",
+        "specials=1",
+        "ignore_preferences=1",
+        "start=0",
+        "count=100",
+        $"cc={countryCode}"
+    };
+
+            if (!string.IsNullOrWhiteSpace(searchTerm)) {
+                queryParams.Add($"term={Uri.EscapeDataString(searchTerm.Trim())}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(genreTagId)) {
+                queryParams.Add($"tags={Uri.EscapeDataString(genreTagId.Trim())}");
+            }
+
+            var builder = new UriBuilder("https", "store.steampowered.com") {
+                Path = "/search/results/",
+                Query = string.Join("&", queryParams)
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
             request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
 
             using var httpResponse = await _httpClient.SendAsync(request);
             if (!httpResponse.IsSuccessStatusCode)
                 return new List<int>();
 
-            var json = await httpResponse.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
+            var rawResponse = await httpResponse.Content.ReadAsStringAsync();
+
+            // Handles both raw HTML (starts with '<') and JSON-escaped HTML (has \"data-ds-appid\")
+            var unescaped = rawResponse.Replace("\\\"", "\"");
 
             var appIds = new HashSet<int>();
+            var matches = Regex.Matches(unescaped, @"data-ds-appid=""([\d,]+)""");
 
-            if (doc.RootElement.TryGetProperty("specials", out var specials) &&
-                specials.TryGetProperty("items", out var items)) {
-                foreach (var item in items.EnumerateArray()) {
-                    if (item.TryGetProperty("id", out var idProp) && idProp.TryGetInt32(out var id)) {
-                        appIds.Add(id);
+            foreach (Match match in matches) {
+                foreach (Group group in match.Groups.Cast<Group>().Skip(1)) {
+                    foreach (var rawId in group.Value.Split(',', StringSplitOptions.RemoveEmptyEntries)) {
+                        if (int.TryParse(rawId.Trim(), out int id)) {
+                            appIds.Add(id);
+                        }
                     }
                 }
             }
@@ -84,8 +111,12 @@ namespace SteamPriceTracker.Services {
         }
 
         public async Task<CatalogGame?> FetchCatalogGameAsync(int appId, string countryCode = "ph") {
-            var url = $"https://steampowered.com{appId}&cc={countryCode}";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var builder = new UriBuilder("https", "store.steampowered.com") {
+                Path = "/api/appdetails",
+                Query = $"appids={appId}&cc={countryCode}"
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
             request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
 
             using var httpResponse = await _httpClient.SendAsync(request);

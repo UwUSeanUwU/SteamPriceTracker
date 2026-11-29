@@ -55,7 +55,6 @@ namespace SteamPriceTracker.Pages {
                     game.DiscountPercent = updatedGame.DiscountPercent;
                     game.LastChecked = DateTime.Now;
                 }
-                await Task.Delay(300);
             }
             await _db.SaveChangesAsync();
             return RedirectToPage();
