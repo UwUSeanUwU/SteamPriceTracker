@@ -10,6 +10,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=steamtracker.db")
 );
 
+builder.Services.AddHttpClient<SteamStoreService>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope()) {

@@ -9,9 +9,16 @@ namespace SteamPriceTracker.Services {
         }
         public async Task<TrackedGame?> FetchGameDetailsAsync(int appId, string countryCode = "ph") {
             var url = $"https://steampowered.com{appId}&cc={countryCode}";
-            var response = await _httpClient.GetStringAsync(url);
 
-            using var doc = JsonDocument.Parse(response);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+            using var httpResponse = await _httpClient.SendAsync(request);
+            if (!httpResponse.IsSuccessStatusCode) {
+                return null; // Steam blocked, rate-limited, or returned an error
+            }
+
+            using var doc = JsonDocument.Parse(request);
             var root = doc.RootElement;
 
             if (!root.TryGetProperty(appId.ToString(), out var appNode) ||
