@@ -4,7 +4,63 @@
     ViewData["Title"] = "Home page";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="container mt-4">
+    <h1 class="mb-3">Steam Store Price Tracker</h1>
+
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage)) {
+        <div class="alert alert-danger">@Model.ErrorMessage</div>
+    }
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <form method="post" asp-page-handler="Add" class="d-flex gap-2">
+                <input asp-for="NewAppId" class="form-control" placeholder="Enter Steam AppID (e.g., 413150)" required />
+                <button type="submit" class="btn btn-primary">Track Game</button>
+            </form>
+            <small class="text-muted">Tip: Find the AppID in the game's Steam URL (://steampowered.com<b>413150</b>/)</small>
+        </div>
+        <div class="col-md-6 text-md-end mt-2 mt-md-0">
+            <form method="post" asp-page-handler="Refresh">
+                <button type="submit" class="btn btn-success">Refresh All Prices</button>
+            </form>
+        </div>
+    </div>
+
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Game</th>
+                <th>Original Price</th>
+                <th>Current Price</th>
+                <th>Discount</th>
+                <th>Last Checked</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var game in Model.Games) {
+                <tr>
+                    <td>
+                        <a href="https://://steampowered.com@game.AppId" target="_blank">@game.Name</a>
+                    </td>
+                    <td>@game.Currency @game.InitialPrice.ToString("N2")</td>
+                    <td><strong>@game.Currency @game.FinalPrice.ToString("N2")</strong></td>
+                    <td>
+                        @if (game.DiscountPercent > 0) {
+                            <span class="badge bg-success">-@game.DiscountPercent%</span>
+                        }
+                        else {
+                            <span class="text-muted">0%</span>
+                        }
+                    </td>
+                    <td>@game.LastChecked.ToString("g")</td>
+                    <td>
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@game.Id">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
 </div>
