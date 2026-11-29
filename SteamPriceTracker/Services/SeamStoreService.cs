@@ -8,18 +8,25 @@ namespace SteamPriceTracker.Services {
             _httpClient = httpClient;
         }
         public async Task<TrackedGame?> FetchGameDetailsAsync(int appId, string countryCode = "ph") {
-            var url = $"https://steampowered.com{appId}&cc={countryCode}";
+            //var builder = new UriBuilder("https", "://steampowered.com") {
+            //    Path = "/api/appdetails",
+            //    Query = $"appids={appId}&cc={countryCode}"
+            //};
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var builder = new UriBuilder("https", "store.steampowered.com") {
+                Path = "/api/appdetails",
+                Query = $"appids={appId}&cc={countryCode}"
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
             request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
 
             using var httpResponse = await _httpClient.SendAsync(request);
             if (!httpResponse.IsSuccessStatusCode) {
-                return null; // Steam blocked, rate-limited, or returned an error
+                return null;
             }
 
             var response = await httpResponse.Content.ReadAsStringAsync();
-
 
             using var doc = JsonDocument.Parse(response);
             var root = doc.RootElement;
